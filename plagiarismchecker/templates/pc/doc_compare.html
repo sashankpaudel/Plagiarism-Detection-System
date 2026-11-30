@@ -93,9 +93,12 @@
                 <button type="submit" form="form1-ws" id="submit-button-1" class="btn">Compare The Texts</button>
                 <button type="submit" form="form2-ws" id="submit-button-2" class="btn submit-button-2">Compare The Files</button>
             </div>
+            {% if error %}<div class="alert alert-warning" role="alert">{{ error }}</div>{% endif %}
+            {% if result is not None %}
             <ul style="text-align: center;margin-left: 450px;">
                 <li class="output-per" style="list-style:none">{{ result }}%</li>
             </ul>
+            {% endif %}
 
         </div>
     </div>

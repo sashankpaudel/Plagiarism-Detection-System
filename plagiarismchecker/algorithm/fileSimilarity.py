@@ -1,70 +1,34 @@
-import re
+"""Compare two documents with term-frequency cosine similarity."""
+
 import math
+import re
+from collections import Counter
+
 from nltk.corpus import stopwords
+
+WORD_RE = re.compile(r"\w+", re.UNICODE)
+
+
+def _term_counts(text, stop_words):
+    words = WORD_RE.findall(text.lower())
+    return Counter(word for word in words if word not in stop_words)
 
 
 def findFileSimilarity(inputQuery, database):
+    """Return the similarity of two texts as a percentage (0-100).
 
-	universalSetOfUniqueWords = []
-	matchPercentage = 0
+    Stop words are ignored. Returns 0.0 when either text has no meaningful
+    words, instead of raising ZeroDivisionError.
+    """
+    stop_words = set(stopwords.words("english"))
+    query_tf = _term_counts(inputQuery, stop_words)
+    database_tf = _term_counts(database, stop_words)
 
-	lowercaseQuery = inputQuery.lower()
-	en_stops = set(stopwords.words('english'))
+    shared = query_tf.keys() & database_tf.keys()
+    dot_product = sum(query_tf[word] * database_tf[word] for word in shared)
+    query_norm = math.sqrt(sum(count**2 for count in query_tf.values()))
+    database_norm = math.sqrt(sum(count**2 for count in database_tf.values()))
 
-	queryWordList = re.sub("[^\w]", " ", lowercaseQuery).split()
-	# queryWordList = map(str, queryWordList)					
-	# #This was causing divide by zero error
-
-	for word in queryWordList:
-		if word not in universalSetOfUniqueWords:
-			universalSetOfUniqueWords.append(word)
-
-	database1 = database.lower()
-
-	databaseWordList = re.sub("[^\w]", " ", database1).split()
-	# databaseWordList = map(str, databaseWordList)			
-	# #And this also leads to divide by zero error
-
-	for word in databaseWordList:
-		if word not in universalSetOfUniqueWords:
-			universalSetOfUniqueWords.append(word)
-
-	for word in universalSetOfUniqueWords:
-		if word in en_stops:
-			universalSetOfUniqueWords.remove(word)
-
-	queryTF = []
-	databaseTF = []
-
-	for word in universalSetOfUniqueWords:
-		queryTfCounter = 0
-		databaseTfCounter = 0
-
-		for word2 in queryWordList:
-			if word == word2:
-				queryTfCounter += 1
-		queryTF.append(queryTfCounter)
-
-		for word2 in databaseWordList:
-			if word == word2:
-				databaseTfCounter += 1
-		databaseTF.append(databaseTfCounter)
-
-	dotProduct = 0
-	for i in range(len(queryTF)):
-		dotProduct += queryTF[i]*databaseTF[i]
-
-	queryVectorMagnitude = 0
-	for i in range(len(queryTF)):
-		queryVectorMagnitude += queryTF[i]**2
-	queryVectorMagnitude = math.sqrt(queryVectorMagnitude)
-
-	databaseVectorMagnitude = 0
-	for i in range(len(databaseTF)):
-		databaseVectorMagnitude += databaseTF[i]**2
-	databaseVectorMagnitude = math.sqrt(databaseVectorMagnitude)
-
-	matchPercentage = (float)(
-		dotProduct / (queryVectorMagnitude * databaseVectorMagnitude))*100
-
-	return matchPercentage
+    if query_norm == 0 or database_norm == 0:
+        return 0.0
+    return dot_product / (query_norm * database_norm) * 100

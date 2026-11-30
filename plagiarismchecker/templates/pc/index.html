@@ -48,6 +48,7 @@
     <div class="col-md-6 offset-3 text-content">
 
       <p>Choose a file or enter text for web search!</p>
+      {% if error %}<div class="alert alert-warning" role="alert">{{ error }}</div>{% endif %}
       <div class="tab-content-1">
         <ul class="nav nav-tabs" id="myTab" role="tablist">
           <li class="nav-item">
@@ -95,7 +96,7 @@
       </div>
 
       <div class="col-md-6 result-2" style="text-align: center; align-items: center;">
-        <p class="output-per-tot">{{ percent }}%</p>
+        <p class="output-per-tot">{{ percent|default:"0" }}%</p>
         <p>Plagiarized</p>
       </div>
       </div>

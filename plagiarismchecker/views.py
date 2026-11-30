@@ -1,97 +1,71 @@
-from django.shortcuts import render
-from django.http import HttpResponse
-from plagiarismchecker.algorithm import main
-from docx import *
-from plagiarismchecker.algorithm import fileSimilarity
-import PyPDF2 
+from django.shortcuts import redirect, render
 
-# Create your views here.
-#home
+from plagiarismchecker.algorithm import fileSimilarity, main
+from plagiarismchecker.algorithm.webSearch import SearchNotConfigured
+from plagiarismchecker.text_extraction import UnsupportedFileType, extract_text
+
+HOME_TEMPLATE = "pc/index.html"
+COMPARE_TEMPLATE = "pc/doc_compare.html"
+
+
 def home(request):
-    return render(request, 'pc/index.html') 
-
-#web search(Text)
-def test(request):
-    print("request is welcome test")
-    print(request.POST['q'])  
-    
-    if request.POST['q']: 
-        percent,link = main.findSimilarity(request.POST['q'])
-        percent = round(percent,2)
-    print("Output.....................!!!!!!!!",percent,link)
-    return render(request, 'pc/index.html',{'link': link, 'percent': percent})
-
-#web search file(.txt, .docx)
-def filetest(request):
-    value = ''    
-    print(request.FILES['docfile'])
-    if str(request.FILES['docfile']).endswith(".txt"):
-        value = str(request.FILES['docfile'].read())
-
-    elif str(request.FILES['docfile']).endswith(".docx"):
-        document = Document(request.FILES['docfile'])
-        for para in document.paragraphs:
-            value += para.text
-
-    elif str(request.FILES['docfile']).endswith(".pdf"):
-        # creating a pdf file object 
-        pdfFileObj = open(request.FILES['docfile'], 'rb') 
-
-        # creating a pdf reader object 
-        pdfReader = PyPDF2.PdfFileReader(pdfFileObj) 
-
-        # printing number of pages in pdf file 
-        print(pdfReader.numPages) 
-
-        # creating a page object 
-        pageObj = pdfReader.getPage(0) 
-
-        # extracting text from page 
-        print(pageObj.extractText()) 
-
-        # closing the pdf file object 
-        pdfFileObj.close() 
+    return render(request, HOME_TEMPLATE)
 
 
-    percent,link = main.findSimilarity(value)
-    print("Output...................!!!!!!!!",percent,link)
-    return render(request, 'pc/index.html',{'link': link, 'percent': percent})
-
-#text compare
 def fileCompare(request):
-    return render(request, 'pc/doc_compare.html') 
+    return render(request, COMPARE_TEMPLATE)
 
-#two text compare(Text)
+
+def _web_search_response(request, text):
+    if not text.strip():
+        return render(request, HOME_TEMPLATE, {"error": "Please enter some text to check."})
+    try:
+        percent, link = main.findSimilarity(text)
+    except SearchNotConfigured as exc:
+        return render(request, HOME_TEMPLATE, {"error": str(exc)})
+    return render(request, HOME_TEMPLATE, {"link": link, "percent": round(percent, 2)})
+
+
+def test(request):
+    """Web search for pasted text."""
+    if request.method != "POST":
+        return redirect("plagiarism-check-mainpage")
+    return _web_search_response(request, request.POST.get("q", ""))
+
+
+def filetest(request):
+    """Web search for an uploaded .txt, .docx or .pdf file."""
+    if request.method != "POST" or "docfile" not in request.FILES:
+        return redirect("plagiarism-check-mainpage")
+    try:
+        text = extract_text(request.FILES["docfile"])
+    except UnsupportedFileType as exc:
+        return render(request, HOME_TEMPLATE, {"error": str(exc)})
+    return _web_search_response(request, text)
+
+
+def _compare_response(request, text1, text2):
+    if not text1.strip() or not text2.strip():
+        error = "Both documents need some text to compare."
+        return render(request, COMPARE_TEMPLATE, {"error": error})
+    result = fileSimilarity.findFileSimilarity(text1, text2)
+    return render(request, COMPARE_TEMPLATE, {"result": round(result, 2)})
+
+
 def twofiletest1(request):
-    print("Submiited text for 1st and 2nd")
-    print(request.POST['q1'])
-    print(request.POST['q2'])
+    """Compare two pasted texts."""
+    if request.method != "POST":
+        return redirect("compare")
+    return _compare_response(request, request.POST.get("q1", ""), request.POST.get("q2", ""))
 
-    if request.POST['q1'] != '' and request.POST['q2'] != '': 
-        print("Got both the texts")
-        result = fileSimilarity.findFileSimilarity(request.POST['q1'],request.POST['q2'])
-    result = round(result,2)    
-    print("Output>>>>>>>>>>>>>>>>>>>>!!!!!!!!",result)
-    return render(request, 'pc/doc_compare.html',{'result': result})
-    
 
-#two text compare(.txt, .docx)
 def twofilecompare1(request):
-    value1 = ''
-    value2 = ''
-    if (str(request.FILES['docfile1'])).endswith(".txt") and (str(request.FILES['docfile2'])).endswith(".txt"):
-        value1 = str(request.FILES['docfile1'].read())
-        value2 = str(request.FILES['docfile2'].read())
-
-    elif (str(request.FILES['docfile1'])).endswith(".docx") and (str(request.FILES['docfile2'])).endswith(".docx"):
-        document = Document(request.FILES['docfile1'])
-        for para in document.paragraphs:
-            value1 += para.text
-        document = Document(request.FILES['docfile2'])
-        for para in document.paragraphs:
-            value2 += para.text
-
-    result = fileSimilarity.findFileSimilarity(value1,value2)
-    
-    print("Output..................!!!!!!!!",result)
-    return render(request, 'pc/doc_compare.html',{'result': result})
+    """Compare two uploaded files (.txt, .docx or .pdf, can be mixed)."""
+    if request.method != "POST" or not {"docfile1", "docfile2"} <= request.FILES.keys():
+        return redirect("compare")
+    try:
+        text1 = extract_text(request.FILES["docfile1"])
+        text2 = extract_text(request.FILES["docfile2"])
+    except UnsupportedFileType as exc:
+        return render(request, COMPARE_TEMPLATE, {"error": str(exc)})
+    return _compare_response(request, text1, text2)
