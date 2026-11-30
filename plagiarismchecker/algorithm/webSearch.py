@@ -1,49 +1,68 @@
+"""Search the web for sentences from the input text using Google Custom Search."""
+
+import logging
+
+from django.conf import settings
+from googleapiclient.discovery import build
+
 from plagiarismchecker.algorithm import ConsineSim
-from apiclient.discovery import build
 
-#searchEngine_API = 'REDACTED'
-searchEngine_API = 'REDACTED'
-searchEngine_Id = 'REDACTED'
+logger = logging.getLogger(__name__)
 
-def searchWeb(text, output, c):
-    text = text
-    # print(text)
+# Only the top results are compared against the query to keep API usage low.
+MAX_RESULTS_TO_COMPARE = 5
+
+
+class SearchNotConfigured(RuntimeError):
+    """Raised when the Google API key or search engine ID is missing."""
+
+
+def _search_resource():
+    if not settings.GOOGLE_API_KEY or not settings.GOOGLE_CSE_ID:
+        raise SearchNotConfigured(
+            "Set GOOGLE_API_KEY and GOOGLE_CSE_ID in your environment or .env file "
+            "to enable web search."
+        )
+    return build("customsearch", "v1", developerKey=settings.GOOGLE_API_KEY).cse()
+
+
+def searchWeb(text, output, c, resource=None):
+    """Search ``text`` and update the per-link hit counts and similarity scores.
+
+    ``output`` maps link -> number of queries that matched it, ``c`` maps
+    link -> running average cosine similarity. Returns ``(output, c, errors)``
+    where ``errors`` is 1 if the search failed and 0 otherwise.
+    """
     try:
-        resource = build("customsearch", 'v1',
-                         developerKey=searchEngine_API).cse()
-        result = resource.list(q=text, cx=searchEngine_Id).execute()
-        searchInfo = result['searchInformation']
-        # print(searchInfo)
-        if(int(searchInfo['totalResults']) > 0):
-            maxSim = 0
-            itemLink = ''
-            numList = len(result['items']) 
-            if numList >= 5:
-                numList = 5
-            for i in range(0, numList):
-                item = result['items'][i]
-                content = item['snippet']
-                simValue = ConsineSim.cosineSim(text, content)
-                if simValue > maxSim:
-                    maxSim = simValue
-                    itemLink = item['link']
-                if item['link'] in output:
-                    itemLink = item['link']
-                    break
-            if itemLink in output:
-                print('if', maxSim)
-                output[itemLink] = output[itemLink] + 1
-                c[itemLink] = ((c[itemLink] *
-                                (output[itemLink]-1) + maxSim)/(output[itemLink]))
-            else:
-                print('else', maxSim)
-                print(text)
-                print(itemLink)
-                output[itemLink] = 1
-                c[itemLink] = maxSim
-    except Exception as e:
-        print(text)
-        print(e)
-        print('error')
+        resource = resource or _search_resource()
+        result = resource.list(q=text, cx=settings.GOOGLE_CSE_ID).execute()
+    except SearchNotConfigured:
+        raise
+    except Exception:
+        logger.exception("Web search failed for query: %s", text)
         return output, c, 1
+
+    if int(result.get("searchInformation", {}).get("totalResults", 0)) == 0:
+        return output, c, 0
+
+    maxSim = 0
+    itemLink = ""
+    for item in result.get("items", [])[:MAX_RESULTS_TO_COMPARE]:
+        simValue = ConsineSim.cosineSim(text, item.get("snippet", ""))
+        if simValue > maxSim:
+            maxSim = simValue
+            itemLink = item["link"]
+        if item["link"] in output:
+            itemLink = item["link"]
+            break
+
+    if not itemLink:
+        return output, c, 0
+
+    if itemLink in output:
+        output[itemLink] += 1
+        c[itemLink] = (c[itemLink] * (output[itemLink] - 1) + maxSim) / output[itemLink]
+    else:
+        output[itemLink] = 1
+        c[itemLink] = maxSim
     return output, c, 0
